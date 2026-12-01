@@ -116,6 +116,56 @@ class MenuIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void menuAvailabilityFiltersRequireAdminAndUnavailableDetailsCanBeRestored() throws Exception {
+        var parent = categories.createParentCategory(new MenuCategoryRequest("Root", null));
+        var child = categories.createChildCategory(parent.id(), new MenuCategoryRequest("Child", null));
+        long availableId = menuService.createMenuItem(menuRequest(child.id()), null).id();
+        long unavailableId = menuService.createMenuItem(menuRequest(child.id()), null).id();
+        String admin = adminCookie();
+        String employee = employeeCookie();
+        String detail = "/menu-items/" + unavailableId;
+        assertThat(multipart("PUT", detail, Map.of("menuItem", Map.of("isAvailable", false)),
+                false, admin).status()).isEqualTo(200);
+
+        for (String path : List.of("/menu-items", "/menu-items/category/" + child.id())) {
+            for (String cookie : new String[]{null, employee, admin}) {
+                for (String query : List.of("", "&availability=available")) {
+                    var result = request("GET", path + "?size=100" + query, null, cookie);
+                    assertThat(result.status()).isEqualTo(200);
+                    assertThat(result.data().path("items").findValuesAsText("id"))
+                            .contains(Long.toString(availableId))
+                            .doesNotContain(Long.toString(unavailableId));
+                }
+            }
+            for (String filter : List.of("all", "unavailable")) {
+                String query = path + "?availability=" + filter + "&size=100";
+                assertThat(request("GET", query, null, null).status()).isEqualTo(403);
+                assertThat(request("GET", query, null, employee).status()).isEqualTo(403);
+                var result = request("GET", query, null, admin);
+                assertThat(result.status()).isEqualTo(200);
+                var ids = result.data().path("items").findValuesAsText("id");
+                assertThat(ids).contains(Long.toString(unavailableId));
+                if (filter.equals("all")) {
+                    assertThat(ids).contains(Long.toString(availableId));
+                } else {
+                    assertThat(ids).doesNotContain(Long.toString(availableId));
+                }
+            }
+            assertThat(request("GET", path + "?availability=unknown", null, admin).status())
+                    .isEqualTo(400);
+        }
+
+        assertThat(request("GET", detail, null, null).status()).isEqualTo(404);
+        assertThat(request("GET", detail, null, employee).status()).isEqualTo(404);
+        var adminDetail = request("GET", detail, null, admin);
+        assertThat(adminDetail.status()).isEqualTo(200);
+        assertThat(adminDetail.data().path("isAvailable").asBoolean(true)).isFalse();
+        assertThat(multipart("PUT", detail, Map.of("menuItem", Map.of("isAvailable", true)),
+                false, admin).status()).isEqualTo(200);
+        assertThat(request("GET", detail, null, null).status()).isEqualTo(200);
+    }
+
+    @Test
     void partialUpdateWithoutImagePreservesUnspecifiedFieldsAndCanChangeCategory() throws Exception {
         var parent = categories.createParentCategory(new MenuCategoryRequest("Root", null));
         var child = categories.createChildCategory(parent.id(), new MenuCategoryRequest("Child", null));

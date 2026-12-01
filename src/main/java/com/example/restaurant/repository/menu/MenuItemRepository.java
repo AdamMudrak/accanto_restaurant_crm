@@ -9,10 +9,12 @@ import org.springframework.data.jpa.repository.JpaRepository;
 public interface MenuItemRepository extends JpaRepository<MenuItem, Long> {
     boolean existsByMenuCategoryId(Long menuCategoryId);
 
-    Page<MenuItem> findAllByIsAvailableTrue(Pageable pageable);
+    Page<MenuItem> findAllByIsAvailable(boolean available, Pageable pageable);
 
-    Page<MenuItem> findAllByMenuCategoryIdAndIsAvailableTrue(Long menuCategoryId,
-                                                             Pageable pageable);
+    Page<MenuItem> findAllByMenuCategoryId(Long menuCategoryId, Pageable pageable);
+
+    Page<MenuItem> findAllByMenuCategoryIdAndIsAvailable(Long menuCategoryId, boolean available,
+                                                       Pageable pageable);
 
     Optional<MenuItem> findByIdAndIsAvailableTrue(Long id);
 

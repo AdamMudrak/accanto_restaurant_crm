@@ -62,6 +62,7 @@ public class SecurityConfig {
                 .cors(cors -> cors.configurationSource(request -> getCorsConfiguration()))
                 .csrf(AbstractHttpConfigurer::disable)
                 .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(menuReadsMatcher()).permitAll()
                         .anyRequest()
                         .authenticated())
                 .sessionManagement(session -> session
@@ -94,6 +95,14 @@ public class SecurityConfig {
         return config;
     }
 
+    private RequestMatcher menuReadsMatcher() {
+        return new OrRequestMatcher(
+                PathPatternRequestMatcher.pathPattern(HttpMethod.GET, "/menu-items"),
+                PathPatternRequestMatcher.pathPattern(
+                        HttpMethod.GET, "/menu-items/category/{childCategoryId}"),
+                PathPatternRequestMatcher.pathPattern(HttpMethod.GET, "/menu-items/{id}"));
+    }
+
     private RequestMatcher publicEndpointsMatcher() {
         return new OrRequestMatcher(
                 PathPatternRequestMatcher.pathPattern(HttpMethod.POST, "/reviews"),
@@ -111,10 +120,6 @@ public class SecurityConfig {
                 PathPatternRequestMatcher.pathPattern(HttpMethod.GET, "/menu-categories/parents"),
                 PathPatternRequestMatcher.pathPattern(
                         HttpMethod.GET, "/menu-categories/children/{parentCategoryId}"),
-                PathPatternRequestMatcher.pathPattern(HttpMethod.GET, "/menu-items"),
-                PathPatternRequestMatcher.pathPattern(
-                        HttpMethod.GET, "/menu-items/category/{childCategoryId}"),
-                PathPatternRequestMatcher.pathPattern(HttpMethod.GET, "/menu-items/{id}"),
                 PathPatternRequestMatcher.pathPattern(HttpMethod.GET, "/images/{id}"),
                 PathPatternRequestMatcher.pathPattern("/swagger-ui/**"),
                 PathPatternRequestMatcher.pathPattern("/swagger-ui.html"),

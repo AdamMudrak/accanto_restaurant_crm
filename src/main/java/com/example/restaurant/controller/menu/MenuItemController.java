@@ -15,21 +15,27 @@ import com.example.restaurant.dto.response.ApiResponse;
 import com.example.restaurant.dto.response.list.menu.MenuItemListResponse;
 import com.example.restaurant.dto.response.menu.MenuItemResponse;
 import com.example.restaurant.service.menu.MenuItemService;
+import com.example.restaurant.service.menu.MenuItemService.Availability;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.Parameters;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Encoding;
 import io.swagger.v3.oas.annotations.media.ExampleObject;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
+import java.util.Locale;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -37,6 +43,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
@@ -48,11 +55,15 @@ import org.springframework.web.multipart.MultipartFile;
         name = "Menu items",
         description = "Menu item catalog management.")
 public class MenuItemController {
+    private static final String AVAILABILITY_VALUES = "all|available|unavailable";
+    private static final String AVAILABILITY_DESCRIPTION = "Defaults to available. "
+            + "all and unavailable require an administrator session.";
     private final MenuItemService menuItemService;
 
     @Operation(
             summary = "Get menu item",
-            description = "Returns a menu item by identifier.")
+            description = "Admin sessions can read unavailable items. Other callers receive 404 "
+                    + "for unavailable items.")
     @io.swagger.v3.oas.annotations.responses.ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(
                     responseCode = "200",
@@ -75,8 +86,9 @@ public class MenuItemController {
     })
     @GetMapping("/{id}")
     public ResponseEntity<ApiResponse<MenuItemResponse>> getMenuItem(
-            @PathVariable @Positive Long id) {
-        MenuItemResponse menuItemResponse = menuItemService.findMenuItemById(id);
+            @PathVariable @Positive Long id, HttpServletRequest request) {
+        MenuItemResponse menuItemResponse =
+                menuItemService.findMenuItemById(id, request.isUserInRole("ADMIN_EMPLOYEE"));
 
         return new ResponseEntity<>(
                 ApiResponse.success(
@@ -85,7 +97,7 @@ public class MenuItemController {
 
     @Operation(
             summary = "List menu items",
-            description = "Returns paginated menu items.")
+            description = "Returns paginated menu items. " + AVAILABILITY_DESCRIPTION)
     @Parameters({
             @Parameter(name = "page", description = "Zero-based page index.", example = "0"),
             @Parameter(name = "size", description = "Menu items per page.", example = "20"),
@@ -102,6 +114,10 @@ public class MenuItemController {
                             mediaType = "application/json",
                             examples = @ExampleObject(value = MENU_ITEMS_RESPONSE))),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(
+                    responseCode = "400", description = "Invalid availability value."),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(
+                    responseCode = "403", description = "Availability filter requires an admin."),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(
                     responseCode = "500",
                     description = "Unexpected server error.",
                     content = @Content(
@@ -113,8 +129,14 @@ public class MenuItemController {
             ApiResponse<
                     ApiResponse.PageResponse<
                             MenuItemResponse>>> getMenuItems(
-                                    @Parameter(hidden = true) Pageable pageable) {
-        MenuItemListResponse menuItemListResponse = menuItemService.findAllMenuItems(pageable);
+            @Parameter(hidden = true) Pageable pageable,
+            @Parameter(description = AVAILABILITY_DESCRIPTION,
+                    schema = @Schema(allowableValues = {"all", "available", "unavailable"},
+                            defaultValue = "available"))
+            @RequestParam(defaultValue = "available") @Pattern(regexp = AVAILABILITY_VALUES)
+            String availability, HttpServletRequest request) {
+        MenuItemListResponse menuItemListResponse = menuItemService.findAllMenuItems(
+                pageable, authorizedAvailability(availability, request));
 
         return new ResponseEntity<>(
                 ApiResponse.pageSuccess(
@@ -128,7 +150,8 @@ public class MenuItemController {
 
     @Operation(
             summary = "List menu items by child category",
-            description = "Returns paginated menu items for one child menu category.")
+            description = "Returns paginated items for one child category. "
+                    + AVAILABILITY_DESCRIPTION)
     @Parameters({
             @Parameter(name = "page", description = "Zero-based page index.", example = "0"),
             @Parameter(name = "size", description = "Menu items per page.", example = "20"),
@@ -151,6 +174,10 @@ public class MenuItemController {
                             mediaType = "application/json",
                             examples = @ExampleObject(value = NOT_FOUND_ERROR))),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(
+                    responseCode = "400", description = "Invalid availability value."),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(
+                    responseCode = "403", description = "Availability filter requires an admin."),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(
                     responseCode = "500",
                     description = "Unexpected server error.",
                     content = @Content(
@@ -162,10 +189,15 @@ public class MenuItemController {
             ApiResponse<
                     ApiResponse.PageResponse<
                             MenuItemResponse>>> getMenuItems(
-                                    @Parameter(hidden = true) Pageable pageable,
-                                    @PathVariable @Positive Long childCategoryId) {
-        MenuItemListResponse menuItemListResponse =
-                menuItemService.findAllMenuItemsByCategoryId(pageable, childCategoryId);
+            @Parameter(hidden = true) Pageable pageable,
+            @PathVariable @Positive Long childCategoryId,
+            @Parameter(description = AVAILABILITY_DESCRIPTION,
+                    schema = @Schema(allowableValues = {"all", "available", "unavailable"},
+                            defaultValue = "available"))
+            @RequestParam(defaultValue = "available") @Pattern(regexp = AVAILABILITY_VALUES)
+            String availability, HttpServletRequest request) {
+        MenuItemListResponse menuItemListResponse = menuItemService.findAllMenuItemsByCategoryId(
+                pageable, childCategoryId, authorizedAvailability(availability, request));
 
         return new ResponseEntity<>(
                 ApiResponse.pageSuccess(
@@ -175,6 +207,14 @@ public class MenuItemController {
                         menuItemListResponse.pageSize(),
                         menuItemListResponse.totalElements()),
                 HttpStatus.OK);
+    }
+
+    private Availability authorizedAvailability(String value, HttpServletRequest request) {
+        Availability availability = Availability.valueOf(value.toUpperCase(Locale.ROOT));
+        if (availability != Availability.AVAILABLE && !request.isUserInRole("ADMIN_EMPLOYEE")) {
+            throw new AccessDeniedException("Availability filter requires an administrator.");
+        }
+        return availability;
     }
 
     @Operation(
