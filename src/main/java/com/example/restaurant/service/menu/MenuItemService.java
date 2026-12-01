@@ -29,46 +29,40 @@ public class MenuItemService {
     private final MenuCategoryRepository menuCategoryRepository;
     private final ImageService imageService;
 
-    public MenuItemResponse findMenuItemById(Long id) {
-        return menuItemMapper.toMenuItemResponse(getAvailableMenuItemById(id));
+    public enum Availability { ALL, AVAILABLE, UNAVAILABLE }
+
+    public MenuItemResponse findMenuItemById(Long id, boolean admin) {
+        MenuItem item = admin ? getAnyMenuItemById(id) : getAvailableMenuItemById(id);
+        return menuItemMapper.toMenuItemResponse(item);
     }
 
-    public MenuItemListResponse findAllMenuItems(Pageable pageable) {
-        Page<MenuItem> items = menuItemRepository.findAllByIsAvailableTrue(pageable);
-        List<MenuItemResponse> itemResponses =
-                menuItemMapper.toMenuItemResponseList(items.stream().toList());
-        int pageNumber = pageable.getPageNumber();
-        int pageSize = pageable.getPageSize();
-        long totalElements = items.getTotalElements();
-
-        return new MenuItemListResponse(
-                itemResponses,
-                pageNumber,
-                pageSize,
-                totalElements
-        );
+    public MenuItemListResponse findAllMenuItems(Pageable pageable, Availability availability) {
+        Page<MenuItem> items = availability == Availability.ALL
+                ? menuItemRepository.findAll(pageable)
+                : menuItemRepository.findAllByIsAvailable(
+                        availability == Availability.AVAILABLE, pageable);
+        return toListResponse(items);
     }
 
     public MenuItemListResponse findAllMenuItemsByCategoryId(
-            Pageable pageable, Long childCategoryId) {
+            Pageable pageable, Long childCategoryId, Availability availability) {
         if (!menuCategoryRepository.existsByIdAndParentCategoryIsNotNull(childCategoryId)) {
             throw new MenuCategoryNotFoundException(
-                    "Category with id " + childCategoryId + "not found or is not a child category");
+                    "Category with id " + childCategoryId
+                            + " not found or is not a child category");
         }
-        Page<MenuItem> items = menuItemRepository
-                .findAllByMenuCategoryIdAndIsAvailableTrue(childCategoryId, pageable);
+        Page<MenuItem> items = availability == Availability.ALL
+                ? menuItemRepository.findAllByMenuCategoryId(childCategoryId, pageable)
+                : menuItemRepository.findAllByMenuCategoryIdAndIsAvailable(childCategoryId,
+                        availability == Availability.AVAILABLE, pageable);
+        return toListResponse(items);
+    }
+
+    private MenuItemListResponse toListResponse(Page<MenuItem> items) {
         List<MenuItemResponse> itemResponses =
                 menuItemMapper.toMenuItemResponseList(items.toList());
-        int pageNumber = pageable.getPageNumber();
-        int pageSize = pageable.getPageSize();
-        long totalElements = items.getTotalElements();
-
-        return new MenuItemListResponse(
-                itemResponses,
-                pageNumber,
-                pageSize,
-                totalElements
-        );
+        return new MenuItemListResponse(itemResponses, items.getNumber(), items.getSize(),
+                items.getTotalElements());
     }
 
     public MenuItemResponse createMenuItem(MenuItemRequest request,
